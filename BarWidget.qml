@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -10,7 +12,8 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  property string hostUrl: "http://192.168.1.109:8081"
+  readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")
+  property string hostUrl: normalizeHost(Quickshell.env("OMASNAP_HOST") || "http://snapmaker.local:8081")
   property bool popupOpen: false
   property bool online: false
   property bool serialConnected: false
@@ -21,11 +24,33 @@ BarWidget {
   property real posX: 0
   property real posY: 0
   property real posZ: 0
+  property real zOffset: 0
   property string printState: "IDLE"
   property real printPercent: 0
   property int activeTab: 0
   property real jogStep: 1.0
   property string lastAction: "Ready"
+
+  function normalizeHost(raw) {
+    var s = String(raw || "").trim().replace(/\/+$/, "")
+    if (!s) return "http://snapmaker.local:8081"
+    if (s.indexOf("http://") !== 0 && s.indexOf("https://") !== 0) s = "http://" + s
+    return s.slice(0, 128)
+  }
+
+  FileView {
+    id: hostFile
+    path: root.configHome + "/omasnap/host"
+    watchChanges: true
+    printErrors: false
+    onLoaded: {
+      if (!Quickshell.env("OMASNAP_HOST")) {
+        var line = String(text() || "").split(/\r?\n/)[0].trim()
+        if (line) root.hostUrl = root.normalizeHost(line)
+      }
+    }
+    onFileChanged: reload()
+  }
 
   function close() { popupOpen = false }
 
@@ -51,6 +76,7 @@ BarWidget {
           root.posX = Number(d.x) || 0
           root.posY = Number(d.y) || 0
           root.posZ = Number(d.z) || 0
+          root.zOffset = Number(d.zOffset) || 0
           root.printState = sanitize(d.printState || "IDLE")
           root.printPercent = Number(d.printPercent) || 0
         } catch (e) {
@@ -85,9 +111,53 @@ BarWidget {
     sendGcode(cmd, axis + (delta >= 0 ? "+" : "") + delta.toFixed(1) + "mm")
   }
 
+  function nudgeZOffset(delta) {
+    var nextVal = Math.max(-2.0, Math.min(2.0, Math.round((root.zOffset + delta) * 1000) / 1000))
+    var xhr = new XMLHttpRequest()
+    xhr.open("POST", root.hostUrl + "/zoffset?v=" + nextVal.toFixed(3))
+    xhr.timeout = 3000
+    xhr.onreadystatechange = function() {
+      if (xhr.readyState !== XMLHttpRequest.DONE) return
+      if (xhr.status === 200) {
+        root.zOffset = nextVal
+        root.lastAction = sanitize("Z-Offset: " + nextVal.toFixed(3) + "mm")
+        root.pollStatus()
+      } else {
+        root.lastAction = "Failed: Z-Offset"
+      }
+    }
+    xhr.send()
+  }
+
+  function colorHex(c, fallback) {
+    if (!c) return fallback
+    var s = String(c)
+    if (s.length === 9 && s[0] === "#") return "#" + s.slice(3)
+    if (s.length === 7 && s[0] === "#") return s
+    return fallback
+  }
+
   function syncTheme() {
-    root.bar.run("/home/kewk/Work/omarchy-snapmaker-screen/bin/omasnap-deploy theme")
-    root.lastAction = "Synced desktop theme -> faceplate"
+    var payload = {
+      name: "omarchy",
+      background: colorHex(Commons.Color.background, "#05182e"),
+      surface: colorHex(Commons.Color.popups.background, "#031222"),
+      foreground: colorHex(Commons.Color.foreground, "#f6dcac"),
+      accent: colorHex(Commons.Color.accent, "#faa968"),
+      muted: colorHex(Commons.Color.muted, "#2a6b78"),
+      selection: colorHex(Commons.Color.popups.border, "#134e5a"),
+      red: colorHex(Commons.Color.urgent, "#f85525"),
+      green: colorHex(Commons.Color.accent, "#028391")
+    }
+    var xhr = new XMLHttpRequest()
+    xhr.open("POST", root.hostUrl + "/theme")
+    xhr.setRequestHeader("Content-Type", "application/json")
+    xhr.timeout = 3000
+    xhr.onreadystatechange = function() {
+      if (xhr.readyState !== XMLHttpRequest.DONE) return
+      root.lastAction = xhr.status === 200 ? "Synced theme -> faceplate" : "Theme sync failed"
+    }
+    xhr.send(JSON.stringify(payload))
   }
 
   function currentGoalText() {
@@ -452,8 +522,8 @@ BarWidget {
           width: parent.width
           spacing: Style.space(6)
           SnapBtn { Layout.fillWidth: true; label: "Y-";      onClicked: root.jog("Y", -root.jogStep) }
-          SnapBtn { Layout.fillWidth: true; label: "Z -0.05"; accentStyle: true; onClicked: root.sendGcode("G1029 D-0.05\nM500", "Z -0.05") }
-          SnapBtn { Layout.fillWidth: true; label: "Z +0.05"; accentStyle: true; onClicked: root.sendGcode("G1029 D0.05\nM500", "Z +0.05") }
+          SnapBtn { Layout.fillWidth: true; label: "Z -0.05"; accentStyle: true; onClicked: root.nudgeZOffset(-0.05) }
+          SnapBtn { Layout.fillWidth: true; label: "Z +0.05"; accentStyle: true; onClicked: root.nudgeZOffset(0.05) }
         }
       }
 
@@ -486,7 +556,7 @@ BarWidget {
       Text {
         width: parent.width
         textFormat: Text.PlainText
-        text: root.lastAction + " · 192.168.1.109:8081"
+        text: root.lastAction + " · " + root.hostUrl.replace(/^https?:\/\//, "")
         color: Commons.Color.muted
         font.family: Style.font.family
         font.pixelSize: Style.font.caption

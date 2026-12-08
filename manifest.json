@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "id": "kewk.omasnap",
   "name": "OmaSnap",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "KewkLW",
-  "description": "Snapmaker 2.0 A350 faceplate widget and live control for OmaSnap",
+  "description": "Companion Omarchy bar widget & faceplate controller for OmaSnap (Snapmaker 2.0 A350)",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
     "displayName": "OmaSnap",
-    "description": "Snapmaker 2.0 A350 faceplate widget and live control",
+    "description": "Companion bar widget & live controller for OmaSnap (Snapmaker 2.0 A350)",
     "category": "Tools",
     "allowMultiple": false,
     "defaultSection": "right"
