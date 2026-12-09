@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "kewk.omasnap",
   "name": "OmaSnap",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "KewkLW",
   "description": "Companion Omarchy bar widget & faceplate controller for OmaSnap (Snapmaker 2.0 A350)",
   "kinds": ["bar-widget"],

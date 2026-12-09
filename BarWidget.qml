@@ -107,8 +107,37 @@ BarWidget {
   }
 
   function jog(axis, delta) {
-    var cmd = "G91\nG0 " + axis + delta.toFixed(2) + " F1800\nG90"
+    var feed = axis === "Z" ? 900 : 3000
+    var cmd = "G91\nG0 " + axis + delta.toFixed(2) + " F" + feed + "\nG90"
     sendGcode(cmd, axis + (delta >= 0 ? "+" : "") + delta.toFixed(1) + "mm")
+  }
+
+  function filamentOp(op) {
+    if (root.printState !== "IDLE") {
+      root.lastAction = "Busy printing — stop first"
+      return
+    }
+    var needHeat = root.nozzleTemp < 200
+    var lines = []
+    if (needHeat) {
+      lines.push("M104 S240")
+      lines.push("M109 S240")
+    }
+    lines.push("G91")
+    lines.push("M83")
+    if (op === "load") {
+      lines.push("G1 E45 F180")
+      lines.push("G1 E-2 F1800")
+    } else if (op === "unload") {
+      lines.push("G1 E5 F180")
+      lines.push("G1 E-55 F360")
+    } else {
+      lines.push("G1 E15 F180")
+      lines.push("G1 E-1.5 F1800")
+    }
+    lines.push("G90")
+    var lbl = (needHeat ? "Heat 240° -> " : "") + op.toUpperCase()
+    sendGcode(lines.join("\n"), lbl)
   }
 
   function nudgeZOffset(delta) {
@@ -491,7 +520,7 @@ BarWidget {
         }
       }
 
-      // TAB 1: JOG & Z-OFFSET
+      // TAB 1: MOTION ARMS, BED, FILAMENT & Z-OFFSET
       Column {
         width: parent.width
         spacing: Style.space(6)
@@ -499,31 +528,53 @@ BarWidget {
 
         RowLayout {
           width: parent.width
-          spacing: Style.space(6)
-          SnapBtn { Layout.fillWidth: true; label: "0.1mm"; accentStyle: root.jogStep === 0.1; onClicked: root.jogStep = 0.1 }
-          SnapBtn { Layout.fillWidth: true; label: "1.0mm"; accentStyle: root.jogStep === 1.0; onClicked: root.jogStep = 1.0 }
+          spacing: Style.space(4)
+          SnapBtn { Layout.fillWidth: true; label: "0.1mm"; accentStyle: root.jogStep === 0.1;  onClicked: root.jogStep = 0.1 }
+          SnapBtn { Layout.fillWidth: true; label: "1mm";   accentStyle: root.jogStep === 1.0;  onClicked: root.jogStep = 1.0 }
           SnapBtn { Layout.fillWidth: true; label: "10mm";  accentStyle: root.jogStep === 10.0; onClicked: root.jogStep = 10.0 }
+          SnapBtn { Layout.fillWidth: true; label: "50mm";  accentStyle: root.jogStep === 50.0; onClicked: root.jogStep = 50.0 }
         }
         RowLayout {
           width: parent.width
           spacing: Style.space(6)
-          SnapBtn { Layout.fillWidth: true; label: "Y+";   onClicked: root.jog("Y", root.jogStep) }
-          SnapBtn { Layout.fillWidth: true; label: "HOME"; accentStyle: true; onClicked: root.sendGcode("G28", "G28") }
-          SnapBtn { Layout.fillWidth: true; label: "Z+";   onClicked: root.jog("Z", root.jogStep) }
+          SnapBtn { Layout.fillWidth: true; label: "BED Y+"; onClicked: root.jog("Y", root.jogStep) }
+          SnapBtn { Layout.fillWidth: true; label: "HOME";   accentStyle: true; onClicked: root.sendGcode("G28", "G28") }
+          SnapBtn { Layout.fillWidth: true; label: "ARM Z+"; onClicked: root.jog("Z", root.jogStep) }
         }
         RowLayout {
           width: parent.width
           spacing: Style.space(6)
-          SnapBtn { Layout.fillWidth: true; label: "X-";   onClicked: root.jog("X", -root.jogStep) }
-          SnapBtn { Layout.fillWidth: true; label: "X+";   onClicked: root.jog("X", root.jogStep) }
-          SnapBtn { Layout.fillWidth: true; label: "Z-";   onClicked: root.jog("Z", -root.jogStep) }
+          SnapBtn { Layout.fillWidth: true; label: "HEAD X-"; onClicked: root.jog("X", -root.jogStep) }
+          SnapBtn { Layout.fillWidth: true; label: "HEAD X+"; onClicked: root.jog("X", root.jogStep) }
+          SnapBtn { Layout.fillWidth: true; label: "ARM Z-";  onClicked: root.jog("Z", -root.jogStep) }
         }
         RowLayout {
           width: parent.width
           spacing: Style.space(6)
-          SnapBtn { Layout.fillWidth: true; label: "Y-";      onClicked: root.jog("Y", -root.jogStep) }
-          SnapBtn { Layout.fillWidth: true; label: "Z -0.05"; accentStyle: true; onClicked: root.nudgeZOffset(-0.05) }
-          SnapBtn { Layout.fillWidth: true; label: "Z +0.05"; accentStyle: true; onClicked: root.nudgeZOffset(0.05) }
+          SnapBtn { Layout.fillWidth: true; label: "BED Y-";  onClicked: root.jog("Y", -root.jogStep) }
+          SnapBtn { Layout.fillWidth: true; label: "Z -0.02"; accentStyle: true; onClicked: root.nudgeZOffset(-0.02) }
+          SnapBtn { Layout.fillWidth: true; label: "Z +0.02"; accentStyle: true; onClicked: root.nudgeZOffset(0.02) }
+        }
+        RowLayout {
+          width: parent.width
+          spacing: Style.space(4)
+          SnapBtn { Layout.fillWidth: true; label: "PARK";   onClicked: root.sendGcode("G90\nG0 X0 Y340 F3600", "Park bed fwd") }
+          SnapBtn { Layout.fillWidth: true; label: "CENTER"; onClicked: root.sendGcode("G90\nG0 X160 Y175 F3600", "Center bed") }
+          SnapBtn { Layout.fillWidth: true; label: "Z 150";  onClicked: root.sendGcode("G90\nG0 Z150 F1200", "Lift Z 150mm") }
+          SnapBtn { Layout.fillWidth: true; label: "FREE";   onClicked: root.sendGcode("M84", "Steppers off") }
+        }
+        RowLayout {
+          width: parent.width
+          spacing: Style.space(6)
+          SnapBtn { Layout.fillWidth: true; label: "LOAD";      accentStyle: true; onClicked: root.filamentOp("load") }
+          SnapBtn { Layout.fillWidth: true; label: "UNLOAD";    dangerStyle: true; onClicked: root.filamentOp("unload") }
+          SnapBtn { Layout.fillWidth: true; label: "PURGE +15"; onClicked: root.filamentOp("purge") }
+        }
+        RowLayout {
+          width: parent.width
+          spacing: Style.space(6)
+          SnapBtn { Layout.fillWidth: true; label: "HEAT 240°C"; onClicked: root.sendGcode("M104 S240", "Nozzle 240°C") }
+          SnapBtn { Layout.fillWidth: true; label: "COOL NOZ";   onClicked: root.sendGcode("M104 S0", "Nozzle OFF") }
         }
       }
 
